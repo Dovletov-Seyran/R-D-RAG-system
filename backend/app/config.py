@@ -12,7 +12,7 @@ LLM_NUM_CTX = int(os.getenv("LLM_NUM_CTX", "8192"))  # фрагменты top-5 
 # Frontend: адреса, которым разрешены запросы (CORS), через запятую
 CORS_ORIGINS = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080").split(",")
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080,http://localhost:5500,http://127.0.0.1:5500").split(",")
     if origin.strip()
 ]
 

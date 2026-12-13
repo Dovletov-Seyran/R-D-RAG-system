@@ -26,6 +26,8 @@ REQUIRED = [
     "spec/decisions.md",
     "docs/checkpoint-1.md",
     "docs/checkpoint-2.md",
+    "docs/checkpoint-3.md",
+    "docs/presentation.md",
     "docs/demo-script.md",
     "docs/repository-structure.md",
     "docs/sources.md",

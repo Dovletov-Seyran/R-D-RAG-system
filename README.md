@@ -17,16 +17,14 @@
 | Материал | Статус |
 | --- | --- |
 | Продуктовые и технические спецификации | Подготовлены, см. [spec/](spec/) |
-| Интерфейс | Статический прототип: вход, чат, история диалогов, адаптивная вёрстка — [frontend/](frontend/) |
-| Контракт API чата | Описан в [spec/tech/api.md](spec/tech/api.md); точка подключения в `frontend/script.js` |
+| Интерфейс | Вход, чат на реальном API с источниками и выделенным отказом, история диалогов, экран Benchmark, адаптивная вёрстка — [frontend/](frontend/) |
+| API | `POST /api/chat`, `GET /api/health`, запуск benchmark — [spec/tech/api.md](spec/tech/api.md) |
 | Корпус | 30 документов `D01…D30` (1 курс, 1 семестр), извлечённый текст — [corpus/](corpus/) |
 | BM25-поиск | Собственный индекс, лемматизация, отказ без контекста — [search/](search/), 24 теста |
 | Benchmark | 10 вопросов + 5 ловушек, запуск в рантайме из консоли и через API: Recall@5 = 0.960, MRR@5 = 1.000, Accuracy = 1.000, Correct Rejection Rate = 1.000 — [benchmark/](benchmark/) |
 | Backend, LLM | FastAPI + Ollama (`qwen3:4b-instruct`): чат с источниками, отказ без контекста, запуск benchmark через API — [backend/](backend/), 23 теста |
 
-Ответы в прототипе — демонстрационные: они явно помечены как «демо-ответ» и не являются работой RAG.
-
-**Сейчас идёт работа над второй контрольной точкой** (RAG и benchmark). Задачи каждого участника, контракты между частями и чек-лист — в [ТЗ точки 2](docs/checkpoint-2.md).
+**Сейчас идёт подготовка к третьей контрольной точке** — итоговой презентации: контрольный набор вопросов, эксперименты, исправления для живого показа, отчёт и презентация. Задачи каждого участника, контракты и чек-лист — в [ТЗ точки 3](docs/checkpoint-3.md), структура и текст слайдов — в [брифе презентации](docs/presentation.md).
 
 ## Запуск прототипа
 
@@ -100,11 +98,11 @@ curl -s localhost:8000/api/benchmark/runs/<run_id>             # статус, �
 
 | Сервис | Технология | Назначение |
 | --- | --- | --- |
-| frontend | HTML, CSS, JavaScript (текущий прототип) | Вход, чат, история, отображение источников |
+| frontend | HTML, CSS, JavaScript без сборки | Вход, чат, история, источники, отказ, экран Benchmark |
 | backend | Python 3.12, FastAPI | API чата, сборка контекста, вызов поиска и LLM |
-| search | Python, rank-bm25, pymorphy3 | Индекс фрагментов методичек, BM25-поиск |
-| llm | Ollama, открытая instruct-модель (выбирается по benchmark) | Генерация ответа по найденным фрагментам |
-| corpus | PDF/DOCX → Markdown → фрагменты + metadata | Подготовленная база знаний кафедры |
+| search | Python, собственный BM25, pymorphy3 | Индекс фрагментов, BM25-поиск, порог отказа |
+| llm | Ollama, `qwen3:4b-instruct` | Генерация ответа по найденным фрагментам |
+| corpus | PDF/DOCX → текст по страницам → фрагменты + metadata | 30 документов 1 семестра `D01…D30` |
 
 Путь запроса: браузер → backend → BM25-поиск → backend (prompt) → LLM → backend → браузер с ответом и источниками. Подробнее — [spec/tech/architecture.md](spec/tech/architecture.md).
 
@@ -137,7 +135,7 @@ flowchart LR
 │   ├── team.md             команда и зоны ответственности
 │   ├── plan.md             план и контрольные точки
 │   └── decisions.md        журнал решений
-├── docs/                   чек-лист точки, сценарий показа, источники, проверка
+├── docs/                   ТЗ точек, бриф презентации, сценарий показа, источники, проверка
 ├── scripts/check_docs.py   проверка структуры и ссылок документации
 └── .github/                шаблон PR и workflow проверки документации
 ```
@@ -151,7 +149,7 @@ flowchart LR
 | Продукт | [Спецификация продукта](spec/product/product.md) · [Сценарии](spec/product/scenarios.md) · [Интерфейс](spec/product/interface.md) |
 | Техника | [Архитектура](spec/tech/architecture.md) · [API](spec/tech/api.md) · [RAG и BM25](spec/tech/rag.md) · [Способ проверки](spec/tech/testing.md) |
 | Организация | [Команда](spec/team.md) · [План](spec/plan.md) · [Решения](spec/decisions.md) · [Правила работы](CONTRIBUTING.md) |
-| Контрольная точка | [Чек-лист](docs/checkpoint-1.md) · [Сценарий показа](docs/demo-script.md) · [Проверка](docs/verification.md) · [Источники](docs/sources.md) |
+| Контрольные точки | [Точка 1](docs/checkpoint-1.md) · [Точка 2](docs/checkpoint-2.md) · [Точка 3](docs/checkpoint-3.md) · [Бриф презентации](docs/presentation.md) · [Сценарий показа](docs/demo-script.md) · [Проверка](docs/verification.md) · [Источники](docs/sources.md) |
 
 ## Проверка документации
 
