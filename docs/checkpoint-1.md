@@ -14,7 +14,7 @@
 | Интерфейс | [frontend/](../frontend/) | Открыть в браузере, честно назвать демо-ответ |
 | Структура репозитория | [repository-structure](repository-structure.md) | Показать дерево в GitHub |
 | Распределение работы | [team](../spec/team.md), [plan](../spec/plan.md) | Каждый объясняет свою роль |
-| README и запуск | [README](../README.md#запуск-прототипа) | Коллега запускает по инструкции |
+| README и запуск | [README](../README.md#запуск-системы) | Коллега запускает по инструкции |
 | История изменений | Git-коммиты, Pull Request, [CHANGE_HISTORY](../CHANGE_HISTORY.md) | Показать историю в GitHub |
 
 ## Чек-лист перед показом
