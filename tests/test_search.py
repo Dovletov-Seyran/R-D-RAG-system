@@ -85,6 +85,12 @@ def test_tokenizer_without_lemmatization():
     assert tokenize("Пределы функций", lemmatize=False) == ["пределы", "функций"]
 
 
+def test_cpp_experiment_handles_both_alphabets():
+    assert tokenize("C++ С++ Си", merge_cpp=True) == tokenize("Си Си Си")
+    assert tokenize("C++ С++ Си") == tokenize("Си")
+    assert tokenize("abc++ с другом", merge_cpp=True) == tokenize("abc++ с другом")
+
+
 # --- фрагменты --------------------------------------------------------------
 def test_chunker_keeps_pages_and_merges_short_slides():
     pages = [(1, "а" * 100), (2, "б" * 250), (3, "в" * 2500), (4, "г" * 50)]

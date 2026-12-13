@@ -85,6 +85,28 @@ def test_load_questions_rejects_bad_markup(tmp_path):
         load_questions(path)
 
 
+def test_holdout_and_combined_coverage():
+    manifest = json.loads(config.MANIFEST_PATH.read_text(encoding="utf-8"))
+    docs = {doc["doc_id"]: doc["discipline"] for doc in manifest["documents"]}
+    main = load_questions(QUESTIONS_PATH, set(docs))
+    holdout = load_questions(QUESTIONS_PATH.with_name("questions_holdout.jsonl"), set(docs))
+    assert {q["id"] for q in holdout if q["type"] == "normal"} == {f"H{i:02}" for i in range(1, 7)}
+    assert {q["id"] for q in holdout if q["type"] == "trap"} == {"H07", "H08", "H09"}
+    combined = main + holdout
+    assert len({q["id"] for q in combined}) == len(combined)
+    for q in holdout:
+        assert q["query"].strip() and q["reference_answer"].strip()
+        if q["type"] == "normal":
+            assert len(set(q["relevant_doc_ids"])) == len(q["relevant_doc_ids"]) >= 3
+            assert 2 <= len(q["key_facts"]) <= 4
+            assert check_answer(q, q["reference_answer"], "ok")[0]
+        else:
+            assert q["key_facts"] == []
+    covered = {doc for q in combined for doc in q["relevant_doc_ids"]}
+    assert covered == set(docs) and len(covered) == 30
+    assert len({docs[doc] for doc in covered}) == 5
+
+
 # --- прогон на реальном корпусе ----------------------------------------------------
 @pytest.fixture(scope="module")
 def real_index():

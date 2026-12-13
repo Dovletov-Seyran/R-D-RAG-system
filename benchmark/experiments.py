@@ -3,16 +3,18 @@
     python -m benchmark.experiments
 
 E1 — лемматизация и стоп-слова, E2 — размер фрагмента, E3 — заголовок документа
-в тексте фрагмента, E4 — параметры BM25 k1 и b. Метрики — режим retrieval (k = 5).
+в тексте фрагмента, E4 — параметры BM25 k1 и b, E5 — общий терм для С++ и Си.
 Результат печатается и сохраняется в benchmark/results/<дата>_experiments.md.
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from datetime import datetime
+from pathlib import Path
 
-from benchmark.run import RESULTS_DIR, run_benchmark
+from benchmark.run import QUESTIONS_PATH, RESULTS_DIR, compute_metrics, run_benchmark
 from search import config
 from search.index import build_index
 
@@ -25,17 +27,21 @@ EXPERIMENTS = [
     ("База", {}),
     ("E1: без лемматизации", {"lemmatize": False}),
     ("E1: без удаления стоп-слов", {"remove_stopwords": False}),
-    ("E1: без лемматизации и стоп-слов", {"lemmatize": False, "remove_stopwords": False}),
+    ("E1: без лемматизации, стоп-слова сохранены", {"lemmatize": False, "remove_stopwords": False}),
     ("E2: фрагменты 500 символов", {"chunk_chars": 500}),
     ("E2: фрагменты 1500 символов", {"chunk_chars": 1500}),
     ("E3: без заголовка документа", {"add_title": False}),
     ("E4: k1 = 2.0", {"k1": 2.0}),
     ("E4: b = 0 (без нормализации длины)", {"b": 0.0}),
     ("E4: b = 1", {"b": 1.0}),
+    ("E5: С++ и Си как один терм", {"merge_cpp": True}),
 ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Сравнить настройки BM25 на одних и тех же вопросах")
+    parser.add_argument("--questions", nargs="+", type=Path, default=[QUESTIONS_PATH], metavar="JSONL")
+    args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     lines = [
@@ -45,16 +51,37 @@ def main() -> int:
         "CRR — доля ловушек, отклонённых порогом покрытия "
         f"{config.NO_CONTEXT_MIN_COVERAGE}.",
         "",
-        "| Вариант | Recall@5 | MRR@5 | CRR (порог) | Фрагментов |",
-        "| --- | --- | --- | --- | --- |",
+        "Файлы вопросов: " + ", ".join(path.name for path in args.questions) + ".",
+        "",
     ]
-    print(f"{'Вариант':40} {'Recall@5':>8} {'MRR@5':>6} {'CRR':>5} {'Фрагм.':>7}")
+    baseline = {}
     for name, change in EXPERIMENTS:
         params = {**BASE, **change}
         index = build_index(**params)
-        m = run_benchmark(k=5, mode="retrieval", index=index, save=False)["metrics"]
-        print(f"{name:40} {m['recall_at_k']:8.3f} {m['mrr_at_k']:6.3f} {m['correct_rejection_rate']:5.2f} {len(index.chunks):7}")
-        lines.append(f"| {name} | {m['recall_at_k']:.3f} | {m['mrr_at_k']:.3f} | {m['correct_rejection_rate']:.2f} | {len(index.chunks)} |")
+        rows = []
+        for path in args.questions:
+            result = run_benchmark(k=5, mode="retrieval", index=index, questions_path=path, save=False)
+            rows.extend(result["questions"])
+        metrics = compute_metrics(rows, "retrieval")
+        recall = {r["id"]: r["recall"] for r in rows if r["type"] == "normal"}
+        if not change:
+            if len({r["id"] for r in rows}) != len(rows):
+                parser.error("В файлах вопросов повторяются ID")
+            baseline = recall
+            lines.extend([
+                f"Обычных вопросов: {len(recall)}, ловушек: {len(rows) - len(recall)}.",
+                "",
+                "| Вариант | Recall@5 | MRR@5 | CRR (порог) | Recall@5 Q08 | Фрагментов | Изменение Recall по вопросам |",
+                "| --- | --- | --- | --- | --- | --- | --- |",
+            ])
+        differences = [
+            f"{qid} {value - baseline[qid]:+.3f}"
+            for qid, value in recall.items() if value != baseline[qid]
+        ]
+        values = [metrics["recall_at_k"], metrics["mrr_at_k"], metrics["correct_rejection_rate"], recall.get("Q08")]
+        scores = " | ".join("—" if value is None else f"{value:.3f}" for value in values)
+        lines.append(f"| {name} | {scores} | {len(index.chunks)} | {', '.join(differences) or '—'} |")
+        print(lines[-1], flush=True)
     RESULTS_DIR.mkdir(exist_ok=True)
     path = RESULTS_DIR / f"{datetime.now():%Y-%m-%dT%H-%M-%S}_experiments.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
