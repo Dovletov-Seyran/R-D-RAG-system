@@ -4,7 +4,7 @@
     a = answer("Как найти предел функции?", history=[], k=5)
     # a.text, a.sources, a.finish_reason ("ok" | "no_context"), a.hits, a.model
 
-Путь вопроса: BM25 (search) → проверка контекста → prompt с фрагментами → LLM → проверка отказа.
+Путь вопроса: раскрытие сокращений → BM25 (search) → проверка контекста → prompt с фрагментами → LLM → проверка отказа.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field
 
 from backend.app import config, llm
+from backend.app.aliases import expand
 from search import config as search_config
 from search.index import Hit, SearchIndex, has_context, load_index, retrieve
 
@@ -70,19 +71,38 @@ def _last_user_question(history: list[dict]) -> str | None:
     return None
 
 
-def search(question: str, history: list[dict], k: int, index: SearchIndex) -> list[Hit]:
-    """Поиск по вопросу; для уточнения («а что потом?») — вместе с прошлым вопросом пользователя.
+def is_follow_up(question: str, index: SearchIndex) -> bool:
+    """Короткое уточнение к прошлому вопросу: «А как тогда получить обратный код?», «А подробнее?».
 
-    Уточнение коротко и само по себе не проходит порог покрытия. Если прошлый вопрос был
-    по корпусу, ищем по обоим вопросам и считаем контекст найденным; есть ли в нём ответ,
-    решает LLM (второй уровень отказа).
+    Уточнение — если в вопросе есть слово-отсылка или в нём не больше FOLLOW_UP_MAX_TERMS
+    значимых слов после токенизации (решение D18).
     """
-    hits = retrieve(index, question, k)
+    if config.FOLLOW_UP_WORDS.search(question):
+        return True
+    return len(index.tokenize(expand(question))) <= config.FOLLOW_UP_MAX_TERMS
+
+
+def search(question: str, history: list[dict], k: int, index: SearchIndex) -> list[Hit]:
+    """Поиск по вопросу с раскрытыми сокращениями (aliases.py).
+
+    Правило для диалога (решение D18):
+    1. Вопрос сам проходит порог покрытия — обычный поиск.
+    2. Не проходит, но это короткое уточнение, а прошлый вопрос был по корпусу — ищем
+       по обоим вопросам и считаем контекст найденным; есть ли в нём ответ, решает LLM
+       (второй уровень отказа).
+    3. Иначе — выдача как есть, и answer() сразу отказывает без вызова LLM.
+    """
+    hits = retrieve(index, expand(question), k)
     if has_context(hits):
         return hits
     previous = _last_user_question(history)
-    if previous and previous != question and has_context(retrieve(index, previous, k)):
-        combined = retrieve(index, f"{previous} {question}", k)
+    if (
+        previous
+        and previous != question
+        and is_follow_up(question, index)
+        and has_context(retrieve(index, expand(previous), k))
+    ):
+        combined = retrieve(index, expand(f"{previous} {question}"), k)
         for hit in combined:
             hit.coverage = max(hit.coverage, search_config.NO_CONTEXT_MIN_COVERAGE)
         return combined

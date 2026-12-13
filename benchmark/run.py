@@ -243,6 +243,7 @@ def run_benchmark(
             "model": model if mode == "full" else None,
             "corpus_version": index.settings.get("corpus_version"),
             "commit": _commit(),
+            "questions": Path(questions_path).name,
             "index": {key: index.settings.get(key) for key in ("k1", "b", "chunk_chars", "add_title", "lemmatize", "remove_stopwords")},
             "no_context_min_coverage": config.NO_CONTEXT_MIN_COVERAGE,
             "documents": len(index.documents),
@@ -303,7 +304,8 @@ def to_markdown(result: dict) -> str:
     lines = [
         f"# Benchmark {result['run_id']}",
         "",
-        f"Режим `{p['mode']}`, k = {p['k']}, модель: {p['model'] or '—'}, корпус {p['corpus_version']} "
+        f"Режим `{p['mode']}`, k = {p['k']}, вопросы `{p.get('questions') or 'questions.jsonl'}`, "
+        f"модель: {p['model'] or '—'}, корпус {p['corpus_version']} "
         f"({p['documents']} документов, {p['chunks']} фрагментов), commit {p['commit'] or '—'}, "
         f"время {result['duration_s']} с.",
         "",

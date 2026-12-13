@@ -56,10 +56,10 @@
 Проверка готовности для показа и CI.
 
 ```json
-{ "status": "ok", "index_loaded": true, "documents": 30, "chunks": 1832, "llm": "available", "model": "qwen3:4b-instruct" }
+{ "status": "ok", "index_loaded": true, "documents": 30, "chunks": 1832, "llm": "available", "model": "qwen3:4b-instruct", "warmup": "ready" }
 ```
 
-`status` — `ok`, если индекс загружен и модель доступна, иначе `degraded`. `llm` — `available`, `model_missing` (Ollama запущена, модель не скачана) или `unavailable`.
+`status` — `ok`, если индекс загружен и модель доступна, иначе `degraded`. `llm` — `available`, `model_missing` (Ollama запущена, модель не скачана) или `unavailable`. `warmup` — загрузка модели в память при старте backend (решение D20): `loading`, `ready`, `failed` (Ollama была недоступна при старте) или `off` (`OLLAMA_WARMUP=0`). Перед показом нужен `ready`.
 
 ## `POST /api/benchmark/run`
 
@@ -68,25 +68,26 @@
 **Запрос**
 
 ```json
-{ "k": 5, "mode": "full" }
+{ "k": 5, "mode": "full", "question_set": "holdout" }
 ```
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
 | `k` | int | Глубина поиска для метрик, по умолчанию 5 |
 | `mode` | string | `retrieval` — только поиск (Recall, MRR); `full` — поиск и ответ LLM (все 4 метрики) |
+| `question_set` | string | `main` (по умолчанию) — `benchmark/questions.jsonl`, 15 вопросов; `holdout` — `benchmark/questions_holdout.jsonl`, 9 вопросов (контракт C6, решение D21) |
 
 **Ответ 202:** `{ "run_id": "2026-11-25T14-03-12", "status": "running" }`.
 
 | Код | Когда |
 | --- | --- |
-| 400 | `mode` не `retrieval`/`full` или `k` вне 1–20 — `{ "error": "request_invalid" }` |
+| 400 | `mode` не `retrieval`/`full`, `question_set` не `main`/`holdout` или `k` вне 1–20 — `{ "error": "request_invalid" }` |
 | 409 | Прогон уже идёт — `{ "error": "benchmark_running" }` |
 | 503 | Индекс не собран; для `full` — Ollama или модель недоступны |
 
 ## `GET /api/benchmark/runs/{run_id}`
 
-Статус и результат прогона: `status` (`running` / `done` / `error`), `progress` (`done`, `total`), а после завершения — `params`, `metrics`, `questions`, `saved_to` (файлы отчёта в `benchmark/results/`). При `error` — поле `error` с причиной. Прогоны хранятся в памяти процесса до перезапуска backend. Полный формат — контракт C3 в [ТЗ точки 2](../../docs/checkpoint-2.md#c3-запуск-benchmark-из-кода). Неизвестный `run_id` — 404.
+Статус и результат прогона: `status` (`running` / `done` / `error`), `progress` (`done`, `total`), а после завершения — `params`, `metrics`, `questions`, `saved_to` (файлы отчёта в `benchmark/results/`). В `params` есть `question_set` и имя файла вопросов `questions`. При `error` — поле `error` с причиной. Прогоны хранятся в памяти процесса до перезапуска backend. Полный формат — контракт C3 в [ТЗ точки 2](../../docs/checkpoint-2.md#c3-запуск-benchmark-из-кода). Неизвестный `run_id` — 404.
 
 ## Расширения следующих этапов
 

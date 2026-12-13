@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from backend.app import config, llm, rag
 from backend.app.llm import LLMUnavailable
-from benchmark.run import run_benchmark
+from benchmark.run import BENCH_DIR, run_benchmark
 from search import config as search_config
 
 log = logging.getLogger("backend")
@@ -32,10 +32,12 @@ async def lifespan(app: FastAPI):
         log.info("Индекс загружен: %d документов, %d фрагментов", len(index.documents), len(index.chunks))
     except FileNotFoundError:
         log.warning("Индекс не найден — соберите его: python -m search.build")
+    if config.OLLAMA_WARMUP:
+        threading.Thread(target=llm.warmup, name="ollama-warmup", daemon=True).start()
     yield
 
 
-app = FastAPI(title="RAG-ассистент ИУ-5", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="RAG-ассистент ИУ-5", version="0.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
@@ -107,13 +109,22 @@ def health():
         "chunks": chunks,
         "llm": llm_status,
         "model": config.OLLAMA_MODEL,
+        "warmup": llm.warmup_state(),
     }
 
 
 # --- benchmark в рантайме -----------------------------------------------------
+# Наборы вопросов (контракт C6): основной и контрольный (holdout)
+QUESTION_SETS = {
+    "main": BENCH_DIR / "questions.jsonl",
+    "holdout": BENCH_DIR / "questions_holdout.jsonl",
+}
+
+
 class BenchmarkRequest(BaseModel):
     k: int = Field(default=search_config.TOP_K, ge=1, le=20)
     mode: Literal["retrieval", "full"] = "full"
+    question_set: Literal["main", "holdout"] = "main"
 
 
 _runs: dict[str, dict] = {}
@@ -121,7 +132,7 @@ _runs_lock = threading.Lock()
 _active_run: str | None = None
 
 
-def _benchmark_worker(run_id: str, k: int, mode: str) -> None:
+def _benchmark_worker(run_id: str, k: int, mode: str, question_set: str) -> None:
     global _active_run
 
     def on_progress(done: int, total: int, row: dict) -> None:
@@ -138,9 +149,11 @@ def _benchmark_worker(run_id: str, k: int, mode: str) -> None:
             answer_fn=answer_fn if mode == "full" else None,
             on_progress=on_progress,
             index=rag.get_index(),
+            questions_path=QUESTION_SETS[question_set],
             model=config.OLLAMA_MODEL if mode == "full" else None,
         )
         result["run_id"] = run_id
+        result["params"]["question_set"] = question_set
         with _runs_lock:
             _runs[run_id] = result
     except Exception as exc:  # прогон в фоне: ошибку отдаём через статус
@@ -173,10 +186,10 @@ def start_benchmark(request: BenchmarkRequest):
             "run_id": run_id,
             "status": "running",
             "progress": {"done": 0, "total": None},
-            "params": {"k": request.k, "mode": request.mode},
+            "params": {"k": request.k, "mode": request.mode, "question_set": request.question_set},
         }
         _active_run = run_id
-    threading.Thread(target=_benchmark_worker, args=(run_id, request.k, request.mode), daemon=True).start()
+    threading.Thread(target=_benchmark_worker, args=(run_id, request.k, request.mode, request.question_set), daemon=True).start()
     return {"run_id": run_id, "status": "running"}
 
 

@@ -8,8 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import config, llm, main, rag
+from backend.app.aliases import expand
 from backend.app.llm import LLMUnavailable
-from search.index import build_index
+from search.index import build_index, retrieve_documents
 
 DOCS = {
     "D01": ("Лекции по информатике", [
@@ -134,6 +135,75 @@ def test_follow_up_after_off_topic_question_still_refuses(index, monkeypatch):
     assert rag.answer("А в субботу?", history=history, index=index).finish_reason == "no_context"
 
 
+# --- диалог: уточнение или новая ловушка (решение D18) ------------------------
+def test_trap_after_corpus_question_refuses_fast_without_llm(index, monkeypatch):
+    monkeypatch.setattr(llm, "chat", lambda *a, **kw: pytest.fail("LLM не должна вызываться"))
+    history = [{"role": "user", "text": QUESTION}, {"role": "assistant", "text": "Инвертировать разряды [1]."}]
+    started = time.perf_counter()
+    result = rag.answer("Какие нормативы по бегу на 100 метров нужно сдать по физкультуре?", history=history, index=index)
+    assert result.finish_reason == "no_context"
+    assert time.perf_counter() - started < 1
+
+
+def test_follow_up_with_reference_word_uses_previous_question(index, fake_llm):
+    calls = fake_llm("Обратный код — инвертированные разряды [1].")
+    history = [{"role": "user", "text": QUESTION}, {"role": "assistant", "text": "Инвертировать разряды [1]."}]
+    result = rag.answer("А как тогда получить обратный код для байта?", history=history, index=index)
+    assert result.finish_reason == "ok"
+    assert result.hits[0].doc_id == "D01"
+    assert calls, "уточнение должно дойти до LLM"
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("А подробнее?", True),
+    ("А если число положительное?", True),
+    ("Как это записать?", True),
+    ("А в субботу?", True),
+    ("Какие нормативы по бегу на 100 метров нужно сдать по физкультуре?", False),
+    ("Как установить библиотеку numpy для Python через pip?", False),
+])
+def test_is_follow_up(index, question, expected):
+    assert rag.is_follow_up(question, index) is expected
+
+
+# --- сленг (aliases.py) ---------------------------------------------------------
+@pytest.mark.parametrize("question, expected", [
+    ("Вопросы к экзамену по матану", "Вопросы к экзамену по математическому анализу"),
+    ("Что на РК3 по начерталке?", "Что на РК3 по начертательной геометрии?"),
+    ("Формулы из ангема", "Формулы из аналитической геометрии"),
+    ("Билеты по НГ", "Билеты по начертательной геометрии"),
+    ("Темы по инфе", "Темы по информатике"),
+    ("Рекурсия в проге", "Рекурсия в программированию"),
+    ("Что было на рубежном контроле?", "Что было на РК?"),
+])
+def test_expand_slang(question, expected):
+    assert expand(question) == expected
+
+
+@pytest.mark.parametrize("question", [
+    QUESTION,
+    "Какие вопросы будут на экзамене по матанализу?",
+    "Что такое программа и программирование?",
+    "Информация и информатика",
+    "Матанализ, РК1, C++",
+])
+def test_expand_keeps_questions_without_slang(question):
+    assert expand(question) == question
+
+
+def test_slang_goes_only_to_search_not_to_prompt(index, fake_llm):
+    calls = fake_llm("Предел функции [1].")
+    result = rag.answer("Что такое предел функции в матане?", index=index)
+    assert result.hits[0].doc_id == "D02"
+    assert calls[0][-1]["content"].endswith("Вопрос: Что такое предел функции в матане?")
+
+
+def test_slang_finds_exam_questions_in_real_corpus():
+    real = rag.get_index()  # реальный индекс: python -m search.build
+    found = [h.doc_id for h in retrieve_documents(real, expand("Какие вопросы будут на экзамене по матану?"), 5)]
+    assert {"D07", "D08"} & set(found[:5])
+
+
 def test_chat_accepts_frontend_history_format(client, fake_llm):
     fake_llm("Ответ [1].")
     history = [{"role": "user", "text": "Привет", "createdAt": 1760000000000}]
@@ -198,7 +268,7 @@ def test_health(client):
 def test_benchmark_run_status_and_conflict(client, monkeypatch):
     release = threading.Event()
 
-    def fake_run(k, mode, answer_fn, on_progress, index, model):
+    def fake_run(k, mode, answer_fn, on_progress, index, questions_path, model):
         on_progress(1, 2, {})
         release.wait(5)
         on_progress(2, 2, {})
@@ -249,3 +319,71 @@ def test_benchmark_full_mode_needs_llm(client, monkeypatch):
 def test_benchmark_unknown_run_and_invalid_request(client):
     assert client.get("/api/benchmark/runs/nope").status_code == 404
     assert client.post("/api/benchmark/run", json={"mode": "fast"}).status_code == 400
+    response = client.post("/api/benchmark/run", json={"mode": "retrieval", "question_set": "exam"})
+    assert response.status_code == 400
+    assert response.json()["error"] == "request_invalid"
+
+
+@pytest.mark.parametrize("body, expected_set, expected_file", [
+    ({"mode": "retrieval"}, "main", "questions.jsonl"),
+    ({"mode": "retrieval", "question_set": "holdout"}, "holdout", "questions_holdout.jsonl"),
+])
+def test_benchmark_question_set(client, monkeypatch, body, expected_set, expected_file):
+    seen = {}
+
+    def fake_run(**kwargs):
+        seen["path"] = kwargs["questions_path"]
+        return {"run_id": "inner", "status": "done", "progress": {"done": 1, "total": 1},
+                "params": {"k": kwargs["k"], "mode": kwargs["mode"]}, "metrics": {}, "questions": []}
+
+    monkeypatch.setattr(main, "run_benchmark", fake_run)
+    run_id = client.post("/api/benchmark/run", json=body).json()["run_id"]
+    for _ in range(50):
+        result = client.get(f"/api/benchmark/runs/{run_id}").json()
+        if result["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert result["params"]["question_set"] == expected_set
+    assert seen["path"].name == expected_file
+    assert seen["path"].exists()
+
+
+# --- прогрев модели ------------------------------------------------------------
+def test_warmup_loads_model_with_empty_prompt(monkeypatch):
+    sent = {}
+
+    class Response:
+        status_code = 200
+
+    def fake_post(url, json, timeout):
+        sent.update(url=url, json=json)
+        return Response()
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    assert llm.warmup() == "ready"
+    assert sent["url"].endswith("/api/generate")
+    assert sent["json"]["prompt"] == "" and sent["json"]["keep_alive"] == config.OLLAMA_KEEP_ALIVE
+    assert llm.warmup_state() == "ready"
+
+
+def test_warmup_reports_failure_when_ollama_is_down(monkeypatch):
+    def down(*args, **kwargs):
+        raise llm.httpx.ConnectError("нет соединения")
+
+    monkeypatch.setattr(llm.httpx, "post", down)
+    assert llm.warmup() == "failed"
+    assert llm.warmup_state() == "failed"
+
+
+def test_startup_starts_warmup_and_health_shows_it(index, monkeypatch):
+    started = threading.Event()
+    monkeypatch.setattr(config, "OLLAMA_WARMUP", True)
+    monkeypatch.setattr(llm, "warmup", lambda: started.set())
+    monkeypatch.setattr(llm, "status", lambda model=None: "available")
+    rag.set_index(index)
+    try:
+        with TestClient(main.app) as client:
+            assert started.wait(2)
+            assert "warmup" in client.get("/api/health").json()
+    finally:
+        rag.set_index(None)
