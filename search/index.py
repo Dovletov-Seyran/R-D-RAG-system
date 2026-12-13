@@ -41,7 +41,8 @@ class SearchIndex:
     settings: dict = field(default_factory=dict)
 
     def tokenize(self, text: str) -> list[str]:
-        return tokenize(text, self.settings.get("lemmatize", True), self.settings.get("remove_stopwords", True))
+        return tokenize(text, self.settings.get("lemmatize", True), self.settings.get("remove_stopwords", True),
+                        merge_cpp=self.settings.get("merge_cpp", False))
 
 
 def build_index(
@@ -55,6 +56,7 @@ def build_index(
     add_title: bool = config.ADD_TITLE,
     lemmatize: bool = config.LEMMATIZE,
     remove_stopwords: bool = config.REMOVE_STOPWORDS,
+    merge_cpp: bool = False,
 ) -> SearchIndex:
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     documents = {d["doc_id"]: d for d in manifest["documents"]}
@@ -87,12 +89,13 @@ def build_index(
         "add_title": add_title,
         "lemmatize": lemmatize,
         "remove_stopwords": remove_stopwords,
+        "merge_cpp": merge_cpp,
     }
     tokenized = []
     for chunk in chunks:
         title = documents[chunk["doc_id"]]["title"]
         text = f"{title}\n{chunk['text']}" if add_title else chunk["text"]
-        tokenized.append(tokenize(text, lemmatize, remove_stopwords))
+        tokenized.append(tokenize(text, lemmatize, remove_stopwords, merge_cpp=merge_cpp))
     bm25 = BM25Index(k1=k1, b=b).fit(tokenized)
     return SearchIndex(bm25=bm25, chunks=chunks, documents=documents, settings=settings)
 

@@ -18,6 +18,7 @@ from functools import lru_cache
 
 TOKEN_RE = re.compile(r"[0-9a-zа-я]+(?:[.\-][0-9a-zа-я]+)*")
 CYRILLIC_RE = re.compile(r"[а-я]")
+CPP_NAME = re.compile(r"(?<!\w)[cс]\+\+(?![\w+])")
 
 STOP_POS = {"PREP", "CONJ", "PRCL", "INTJ"}
 STOP_WORDS = {
@@ -46,9 +47,11 @@ def _lemma(word: str) -> tuple[str, str | None]:
     return parse.normal_form.replace("ё", "е"), parse.tag.POS
 
 
-def tokenize(text: str, lemmatize: bool = True, remove_stopwords: bool = True) -> list[str]:
+def tokenize(text: str, lemmatize: bool = True, remove_stopwords: bool = True, merge_cpp: bool = False) -> list[str]:
     """Возвращает список термов текста."""
     text = text.lower().replace("ё", "е")
+    if merge_cpp:
+        text = CPP_NAME.sub("си", text)
     tokens: list[str] = []
     for raw in TOKEN_RE.findall(text):
         if len(raw) == 1 and not raw.isdigit():
