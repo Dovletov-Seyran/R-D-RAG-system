@@ -111,24 +111,24 @@
           <p>Задайте вопрос по методическим материалам, лабораторным работам или дисциплинам кафедры.</p>
 
           <div class="suggestions">
-            <button class="suggestion" data-prompt="Объясни тему из методички простыми словами">
+            <button class="suggestion" data-prompt="Что такое указатель в языке Си?">
               <span>
-                <b>Объяснить тему</b>
-                <small>Разобрать материал простыми словами</small>
+                <b>Основы программирования</b>
+                <small>Что такое указатель в языке Си?</small>
               </span>
               <span class="suggestion-arrow">+</span>
             </button>
-            <button class="suggestion" data-prompt="Помоги подготовиться к защите лабораторной работы">
+            <button class="suggestion" data-prompt="Что такое дополнительный код числа?">
               <span>
-                <b>Подготовка к защите</b>
-                <small>Вопросы, определения и краткий разбор</small>
+                <b>Информатика</b>
+                <small>Что такое дополнительный код числа?</small>
               </span>
               <span class="suggestion-arrow">+</span>
             </button>
-            <button class="suggestion" data-prompt="Найди информацию в методических материалах по моей теме">
+            <button class="suggestion" data-prompt="Как найти наклонную асимптоту графика функции?">
               <span>
-                <b>Найти в материалах</b>
-                <small>Поиск по загруженной базе знаний</small>
+                <b>Матанализ</b>
+                <small>Как найти наклонную асимптоту графика функции?</small>
               </span>
               <span class="suggestion-arrow">+</span>
             </button>
@@ -143,6 +143,7 @@
         <h2 id="benchmarkTitle">Benchmark</h2>
         <p>Проверка поиска и ответов по набору вопросов проекта.</p>
         <form id="benchmarkForm" class="benchmark-controls">
+          <label>Набор <select id="benchmarkQuestionSet"><option value="main">Основной (10 + 5)</option><option value="holdout">Контрольный (6 + 3)</option></select></label>
           <label>Режим <select id="benchmarkMode"><option value="retrieval">Только поиск</option><option value="full">Поиск + LLM</option></select></label>
           <label>Глубина k <input id="benchmarkK" type="number" min="1" step="1" value="5" required></label>
           <button class="primary-button" id="benchmarkRun" type="submit">Запустить</button>

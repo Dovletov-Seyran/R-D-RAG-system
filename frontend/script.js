@@ -354,7 +354,7 @@ function renderBenchmark(result) {
 let benchmarkBusy = false;
 function setBenchmarkBusy(busy) {
   benchmarkBusy = busy;
-  for (const id of ['benchmarkRun', 'benchmarkExample', 'benchmarkMode', 'benchmarkK']) document.getElementById(id).disabled = busy;
+  for (const id of ['benchmarkRun', 'benchmarkExample', 'benchmarkMode', 'benchmarkK', 'benchmarkQuestionSet']) document.getElementById(id).disabled = busy;
 }
 document.getElementById('benchmarkForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -364,7 +364,7 @@ document.getElementById('benchmarkForm').addEventListener('submit', async event 
   setBenchmarkBusy(true); resetBenchmark();
   benchmarkStatus.textContent = 'Запускаем проверку на сервере…';
   try {
-    const started = await apiRequest('/api/benchmark/run', {method: 'POST', body: JSON.stringify({k, mode: document.getElementById('benchmarkMode').value})});
+    const started = await apiRequest('/api/benchmark/run', {method: 'POST', body: JSON.stringify({k, mode: document.getElementById('benchmarkMode').value, question_set: document.getElementById('benchmarkQuestionSet').value})});
     if (!started.run_id) throw new Error('Сервер не вернул номер прогона.');
     const deadline = Date.now() + 30 * 60 * 1000;
     while (true) {
@@ -372,7 +372,9 @@ document.getElementById('benchmarkForm').addEventListener('submit', async event 
       if (result.status === 'error') throw new Error('Benchmark завершился с ошибкой. Проверьте журнал backend.');
       if (result.status === 'done') {
         renderBenchmark(result);
-        benchmarkStatus.textContent = `Готово · ${result.progress?.done ?? result.questions.length} вопросов · ${result.params.mode} · k = ${result.params.k}`;
+        const setLabels = {main: 'Основной (10 + 5)', holdout: 'Контрольный (6 + 3)'};
+        const setLabel = setLabels[result.params.question_set] ?? 'Набор не указан';
+        benchmarkStatus.textContent = `Готово · ${setLabel} · ${result.progress?.done ?? result.questions.length} вопросов · ${result.params.mode} · k = ${result.params.k}`;
         break;
       }
       if (result.status !== 'running') throw new Error('Неизвестный статус прогона.');
